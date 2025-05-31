@@ -197,7 +197,7 @@ class mysqleq extends mysqli {
 				// We store the finish time and return the results
 				// We also store an error message (which isn't really an error) to log that everything went well
 
-				$qdata["error"]  = "The function has executed properly and the results were stored.";
+				//$qdata["error"]  = "The function has executed properly and the results were stored.";
 				$qdata["end"]    = microtime(true);
 				$qdata["time"]   = $qdata["end"] - $qdata["start"];
 				$this->easyQueryData[] = $qdata;
@@ -220,11 +220,10 @@ class mysqleq extends mysqli {
 		} else {
 
 			// If the returned row number equals 0 it means no results were returned.
-			// We store a warning message and the ending time and return an empty array.
 			// We retun an empty array and not FALSE cause this is not an error.
 			// We no longer return NULL like before to not break iterations.
 
-			$qdata["error"] .= "No results were returned.";
+			//$qdata["error"] .= "No results were returned.";
 			$qdata["end"]    = microtime(true);
 			$qdata["time"]   = $qdata["end"] - $qdata["start"];
 			$this->easyQueryData[] = $qdata;
