@@ -7,8 +7,7 @@ class mysqleq extends mysqli {
 
 	private $easyQueryData = []; // Variable used by easyQuery and easyQueryError
 
-	/**
-	 * Facilitates the operations with the database and error control.
+	/** Facilitates the operations with the database and error control.
 	 *
 	 * @param string $query String with the query/operation.
 	 *
@@ -22,7 +21,7 @@ class mysqleq extends mysqli {
 	 *               If a writing operation succeeds it will return the number of affected rows. Note that it can be 0 even if it succeeds.
 	 *               If the operation fails it will return FALSE.
 	 */
-	function easyQuery(string $query, array $params = null) {
+	public function easyQuery(string $query, ?array $params = null) {
 
 		// Array containing the current operation's data
 		$qdata = [
@@ -43,7 +42,6 @@ class mysqleq extends mysqli {
 
 			$this->easyQueryData[] = $qdata;
 			return false;
-
 		}
 
 		// Checking the operation variable
@@ -56,40 +54,36 @@ class mysqleq extends mysqli {
 		// Adding a comment for a better debug through phpmyadmin
 		//$query .= "\n\n# easyQuery | Usuari executor: " . (isset($_SESSION["user"]) ? $_SESSION["user"] : "(unknown)");
 
-		// If there are parameters to bind we prepare, bind_param and execute
-		if (is_array($params) && count($params) > 0) {
+		// We prepare the query
+		if ($sqlp = $this->prepare($query)) {
 
-			// We prepare the query
-			if ($sqlp = $this->prepare($query)) {
-
-				// Parameter binding
+			// Parameter binding
+			if (is_array($params) && !empty($params)) {
 
 				// We create the references
 				$params_ref = [];
 				$params_long_data = [];
-				foreach($params as $key => $value) {
+				foreach ($params as $key => $value) {
 					// No need to reference the parameter types string
 					if ($key == 0) {
 						$params_ref[$key] = $value;
-
 					} else {
 						// Checks if the type is b (blob) and stores the value away
-						if ($params[0][$key-1] == "b") {
-							$params_ref[$key] = null;
-							$params_long_data[$key] = $value;
+						if ($params[0][$key - 1] == "b") {
+							$null = null;
+							$params_ref[$key] = &$null;
+							$params_long_data[$key - 1] = $value;
 
-						// We create a reference for all other parameter types
-						} else {
-							$params_ref[$key] = &$params[$key];
-						}
+						// For all other types, we create a reference
+						} else $params_ref[$key] = &$params[$key];
 					}
 				}
 
 				// bind_param execution
-				@$bind_param = $sqlp->bind_param(...$params_ref);
+				$bind_param = $sqlp->bind_param(...$params_ref);
 
 				// We run send_long_data for each blob found in the parameters
-				if (count($params_long_data) > 0) {
+				if (!empty($params_long_data)) {
 					foreach ($params_long_data as $key => $blob) {
 						$sqlp->send_long_data($key, $blob);
 					}
@@ -97,31 +91,38 @@ class mysqleq extends mysqli {
 
 				// Error control
 				if ($bind_param == false) {
-
-					$type_total   = strlen($params[0]);
-					$param_total  = count($params)-1;
-					$symbol_total = substr_count($query, "?");
-
-					if      ($type_total  != $param_total)  $qdata["error"] .= "Parameter binding error - ammount of types and values do not match (".$type_total."/".$param_total.").";
-					else if ($param_total != $symbol_total) $qdata["error"] .= "Parameter binding error - ammount of question marks and values do not match (".$symbol_total."/".$param_total.").";
-					else                                    $qdata["error"] .= "Parameter binding error - " . $this->error;
-
-					$qdata["error"] .= "Parameters have not been binded: " . $this->error;
+					$qdata["error"] .= "Parameters have not been binded: " . mysqli_error($this);
 					$this->easyQueryData[] = $qdata;
 					return false;
-
 				}
 
-				// We execute the query
-				if ($sqlp->execute()) {
+			}
 
-					$results = $sqlp->get_result();
+			// We execute the query
+			if ($sqlp->execute()) {
 
-				} else {
+				$results = $sqlp->get_result();
 
-					// The query could not be executed. We store the details of the error, ending time and return FALSE.
+			} else {
 
-					$qdata["error"] .= "Execute error: " . $this->error . " ";
+				// The query could not be executed. We store the details of the error, ending time and return FALSE.
+
+				$qdata["error"] .= "Execute error: " . mysqli_error($this) . " ";
+				$qdata["end"]    = microtime(true);
+				$qdata["time"]   = $qdata["end"] - $qdata["start"];
+				$this->easyQueryData[] = $qdata;
+				return false;
+			}
+
+		} else {
+
+			// We check if the query doesn't have params. If so, we try a direct query without prepare
+			if (!is_array($params) || empty($params)) {
+
+				if (!($results = $this->query($query, MYSQLI_STORE_RESULT))) {
+
+					// If this fails too, it's an error
+					$qdata["error"] .= "Execution error with no prepare: " . $this->error . " ";
 					$qdata["end"]    = microtime(true);
 					$qdata["time"]   = $qdata["end"] - $qdata["start"];
 					$this->easyQueryData[] = $qdata;
@@ -129,25 +130,10 @@ class mysqleq extends mysqli {
 
 				}
 
+			// The query could not be prepared. We store the details of the error, ending time and return FALSE.
 			} else {
 
-				// The query could not be prepared. We store the details of the error, ending time and return FALSE.
-
 				$qdata["error"] .= "Prepare error: " . $this->error . " ";
-				$qdata["end"]    = microtime(true);
-				$qdata["time"]   = $qdata["end"] - $qdata["start"];
-				$this->easyQueryData[] = $qdata;
-				return false;
-
-			}
-
-		// If there are no parameters to bind we attempt to do a direct query
-		// This is done so operations like CHECK TABLE, which don't support prepared statements, can be executed
-		} else {
-
-			if (!($results = $this->query($query, MYSQLI_STORE_RESULT))) {
-
-				$qdata["error"] .= "Execution error with no prepare: " . $this->error . " ";
 				$qdata["end"]    = microtime(true);
 				$qdata["time"]   = $qdata["end"] - $qdata["start"];
 				$this->easyQueryData[] = $qdata;
@@ -180,7 +166,7 @@ class mysqleq extends mysqli {
 			return $affected_rows;
 
 		// If the number of rows is bigger than zero it means results have been returned
-		} else if ($n_rows > 0) {
+		} elseif ($n_rows > 0) {
 
 			// We put the rows in an array to return it
 
@@ -192,7 +178,7 @@ class mysqleq extends mysqli {
 
 			$results->free_result();
 
-			if (count($return_array) > 0) {
+			if (!empty($return_array)) {
 
 				// We store the finish time and return the results
 				// We also store an error message (which isn't really an error) to log that everything went well
@@ -209,7 +195,7 @@ class mysqleq extends mysqli {
 				// If the return array is empty but rows have been returned something went wrong
 				// We store an error message and return FALSE
 
-				$qdata["error"] .= "The function returned ".$n_rows." rows but the results were lost in the process.";
+				$qdata["error"] .= "The function returned " . $n_rows . " rows but the results were lost in the process.";
 				$qdata["end"]    = microtime(true);
 				$qdata["time"]   = $qdata["end"] - $qdata["start"];
 				$this->easyQueryData[] = $qdata;
@@ -219,33 +205,18 @@ class mysqleq extends mysqli {
 
 		} else {
 
-			// If the returned row number equals 0 it means no results were returned.
-			// We store a warning message and the ending time and return an empty array.
-			// We retun an empty array and not FALSE cause this is not an error.
-			// We no longer return NULL like before to not break iterations.
-
 			$qdata["error"] .= "No results were returned.";
 			$qdata["end"]    = microtime(true);
 			$qdata["time"]   = $qdata["end"] - $qdata["start"];
 			$this->easyQueryData[] = $qdata;
-			return [];
+			return []; // To not break iterations
 
 		}
-
-		// This point should never be reached as all possibilities end in return.
-		// Even then, we store an error message just in case.
-
-		if ($qdata["error"] == "") $qdata["error"] = "The function reached its ending. Error report: " . $this->error . " ";
-
-		$qdata["end"]    = microtime(true);
-		$qdata["time"]   = $qdata["end"] - $qdata["start"];
-		$this->easyQueryData[] = $qdata;
 
 	}
 
 
-	/**
-	 * Returns an array with all the data from the last operation (or of the specified operation number).
+	/** Returns an array with all the data from the last operation (or of the specified operation number).
 	 *
 	 * @param int $n Number of the operation you want to get data from.
 	 *               If NULL, it will return the last operation.
@@ -256,7 +227,7 @@ class mysqleq extends mysqli {
 	 *
 	 * @return mixed String or array (multi or one dimensional) depending on the parameters.
 	 */
-	function easyQueryData($n = null, $key = null) {
+	public function easyQueryData($n = null, $key = null) {
 
 		$max = count($this->easyQueryData) - 1;
 
@@ -266,22 +237,19 @@ class mysqleq extends mysqli {
 			if ($key === null) {
 
 				return $this->easyQueryData[$max];
-
 			} else {
 
 				if (isset($this->easyQueryData[$max][$key])) return $this->easyQueryData[$max][$key];
 				else                                         return null;
-
 			}
 
 
-		// If $n is TRUE it will return an array with all the data or the data asked for.
+			// If $n is TRUE it will return an array with all the data or the data asked for.
 		} else if ($n === true) {
 
 			if ($key === null) {
 
 				return $this->easyQueryData;
-
 			} else {
 
 				$array_return = [];
@@ -292,43 +260,35 @@ class mysqleq extends mysqli {
 				}
 
 				return $array_return;
-
 			}
 
 
-		// If $n is a number it will return the data of that operation (or FALSE if it doesn't exist).
+			// If $n is a number it will return the data of that operation (or FALSE if it doesn't exist).
 		} else if (is_numeric($n)) {
 
 			if ($n > $max || $n < 0) {
 
 				return false;
-
 			} else {
 
 				if ($key === null) {
 
 					return $this->easyQueryData[$n];
-
 				} else {
 
 					if (isset($this->easyQueryData[$n][$key])) return $this->easyQueryData[$n][$key];
 					else                                 return null;
-
 				}
-
 			}
 
-		// If no case fits it will return FALSE.
+			// If no case fits it will return FALSE.
 		} else {
 
 			return false;
-
 		}
-
 	}
 
-	/**
-	 * Returns the error message of the last operation (or the specified one).
+	/** Returns the error message of the last operation (or the specified one).
 	 *
 	 * @param int $n Number of the operation of which you want to get the error message from.
 	 *               If NULL, it will return the last operation.
@@ -336,14 +296,11 @@ class mysqleq extends mysqli {
 	 *
 	 * @return string Error message.
 	 */
-	function easyQueryError($n = null) {
-
+	public function easyQueryError($n = null) {
 		return $this->easyQueryData($n, "error");
-
 	}
 
-	/**
-	 * Returns the insert ID the last operation (or the specified one).
+	/** Returns the insert ID the last operation (or the specified one).
 	 *
 	 * @param int $n Number of the operation of which you want to get the error message from.
 	 *               If NULL, it will return the last operation.
@@ -351,14 +308,11 @@ class mysqleq extends mysqli {
 	 *
 	 * @return int Insert ID
 	 */
-	function easyQueryInsertId($n = null) {
-
+	public function easyQueryInsertId($n = null) {
 		return $this->easyQueryData($n, "insert_id");
-
 	}
 
-	/**
-	 * Returns the execution time of the last operation (or the specified one).
+	/** Returns the execution time of the last operation (or the specified one).
 	 *
 	 * @param int $n Number of the operation of which you want to get the execution time from.
 	 *               If NULL, it will return the last operation.
@@ -366,12 +320,7 @@ class mysqleq extends mysqli {
 	 *
 	 * @return int Time in miliseconds
 	 */
-	function easyQueryTime($n = null) {
-
+	public function easyQueryTime($n = null) {
 		return $this->easyQueryData($n, "time");
-
 	}
-
 }
-
-?>
