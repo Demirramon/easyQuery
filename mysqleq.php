@@ -5,7 +5,8 @@
  */
 class mysqleq extends mysqli {
 
-	private $easyQueryData = []; // Variable used by easyQuery and easyQueryError
+	private $easyQueryData  = []; // Stores query data to retrieve info later
+	private $statementCache = []; // Stores prepared statements to make repeated queries faster
 
 	/** Facilitates the operations with the database and error control.
 	 *
@@ -35,13 +36,21 @@ class mysqleq extends mysqli {
 			"insert_id"     => null
 		];
 
-		// Checking the connection variable
-		if ($this->connect_error) {
+		// Tries to keep the connection connected
+		try {
+			@$this->ping();
+		} catch (Exception $e) {
+			// Ignore
+		}
 
-			$qdata["error"] .= "The connection has an error. ";
+		// Checking the connection variable
+		if ($this->connect_errno > 0) {
+
+			$qdata["error"] .= "Connection error (" . $this->connect_errno . "): " . $this->connect_error;
 
 			$this->easyQueryData[] = $qdata;
 			return false;
+
 		}
 
 		// Checking the operation variable
@@ -54,8 +63,15 @@ class mysqleq extends mysqli {
 		// Adding a comment for a better debug through phpmyadmin
 		//$query .= "\n\n# easyQuery | Usuari executor: " . (isset($_SESSION["user"]) ? $_SESSION["user"] : "(unknown)");
 
-		// We prepare the query
-		if ($sqlp = $this->prepare($query)) {
+		// Key to work with statement cache
+		$statement_key = md5($query);
+
+		// Looks for cached statement. If not found it tries to create a new one and saves it if it succeeds.
+		if (array_key_exists($statement_key, $this->statementCache)) $sqlp = $this->statementCache[$statement_key];
+		elseif ($sqlp = $this->prepare($query))                      $this->statementCache[$statement_key] = $sqlp;
+
+		// Is the statement prepared?
+		if ($sqlp) {
 
 			// Parameter binding
 			if (is_array($params) && !empty($params)) {
@@ -116,7 +132,7 @@ class mysqleq extends mysqli {
 
 		} else {
 
-			// We check if the query doesn't have params. If so, we try a direct query without prepare
+			// We check if the query doesn't have params. If so, we try a direct query without prepare.
 			if (!is_array($params) || empty($params)) {
 
 				if (!($results = $this->query($query, MYSQLI_STORE_RESULT))) {
@@ -130,7 +146,7 @@ class mysqleq extends mysqli {
 
 				}
 
-			// The query could not be prepared. We store the details of the error, ending time and return FALSE.
+			// The query should have been prepared but failed. We store the details of the error, ending time and return FALSE.
 			} else {
 
 				$qdata["error"] .= "Prepare error: " . $this->error . " ";
@@ -323,4 +339,5 @@ class mysqleq extends mysqli {
 	public function easyQueryTime($n = null) {
 		return $this->easyQueryData($n, "time");
 	}
+
 }
