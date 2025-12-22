@@ -101,7 +101,7 @@ class mysqleq extends mysqli {
 				// We run send_long_data for each blob found in the parameters
 				if (!empty($params_long_data)) {
 					foreach ($params_long_data as $key => $blob) {
-						$sqlp->send_long_data($key, $blob);
+						$sqlp->send_long_data($key, (string) $blob);
 					}
 				}
 
